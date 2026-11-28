@@ -1783,7 +1783,7 @@ CODE:
     PUSHs(file);
     mPUSHi(st->info[ pc_pos ].line);
     if(tx_verbose(aTHX_ st) >= 3) {
-        if(!SvOK(name)) { // FIXME: something's wrong
+        if(!(name && SvOK(name))) { // FIXME: something's wrong
             name = newSVpvs_flags("(oops)", SVs_TEMP);
         }
         mPUSHs(newSVpvf("&%"SVf"[%"UVuf"]", name, pc_pos));
