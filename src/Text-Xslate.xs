@@ -1621,8 +1621,11 @@ CODE:
     st = tx_load_template(aTHX_ self, source, FALSE);
 
     /* local $SIG{__WARN__} = \&warn_handler */
+    /* The original handler is borrowed: the savestack entry owns it until
+       this render ends, so orig_*_handler must not outlive it either. */
     if (PL_warnhook != MY_CXT.warn_handler) {
         SAVEGENERICSV(PL_warnhook);
+        SAVEVPTR(MY_CXT.orig_warn_handler);
         MY_CXT.orig_warn_handler = PL_warnhook;
         PL_warnhook              = SvREFCNT_inc_NN(MY_CXT.warn_handler);
     }
@@ -1630,6 +1633,7 @@ CODE:
     /* local $SIG{__DIE__}  = \&die_handler */
     if (PL_diehook != MY_CXT.die_handler) {
         SAVEGENERICSV(PL_diehook);
+        SAVEVPTR(MY_CXT.orig_die_handler);
         MY_CXT.orig_die_handler = PL_diehook;
         PL_diehook              = SvREFCNT_inc_NN(MY_CXT.die_handler);
     }
@@ -1737,11 +1741,19 @@ CODE:
     SV* file;
 
 
-    /* restore error handlers to avoid recursion */
-    SAVESPTR(PL_warnhook);
-    SAVESPTR(PL_diehook);
-    PL_warnhook = MY_CXT.orig_warn_handler;
-    PL_diehook  = MY_CXT.orig_die_handler;
+    /* restore error handlers to avoid recursion, but only the ones that
+       render() replaced with ours: otherwise the caller's handler is still
+       installed and orig_*_handler does not belong to it. The restored
+       handler gets its own reference, because Perl code that assigns or
+       localizes $SIG{__WARN__} / $SIG{__DIE__} releases the old one. */
+    if (PL_warnhook == MY_CXT.warn_handler) {
+        SAVEGENERICSV(PL_warnhook);
+        PL_warnhook = SvREFCNT_inc(MY_CXT.orig_warn_handler);
+    }
+    if (PL_diehook == MY_CXT.die_handler) {
+        SAVEGENERICSV(PL_diehook);
+        PL_diehook  = SvREFCNT_inc(MY_CXT.orig_die_handler);
+    }
     msg = sv_mortalcopy(msg);
 
     if(!st) {
